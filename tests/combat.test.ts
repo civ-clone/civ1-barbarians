@@ -134,6 +134,10 @@ describe('barbarian combat', (): void => {
     it('should play at King with no level set', (): void => {
       const setup = setUp();
 
+      // King's multiplier is 1, so look at the multiplier, not only the attack it leaves.
+      expect(
+        attackMultipliers(setup.game, setup.unit(setup.human, {}))
+      ).to.deep.equal([['Difficulty', 1]]);
       expect(fight(setup, setup.unit(setup.human, {}))[0]).to.equal(4);
     });
   });
