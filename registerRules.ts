@@ -1,6 +1,7 @@
 import { Game, defaultGame } from '@civ-clone/core-game';
 import cityBuild from './Rules/City/build';
 import cityCaptured from './Rules/City/captured';
+import combat from './Rules/Unit/combat';
 import goodyHutBarbarians from './Rules/GoodyHut/barbarians';
 import turnSpawning from './Rules/Turn/spawning';
 import turnStart from './Rules/Turn/start';
@@ -11,6 +12,7 @@ export const register = (game: Game): void =>
   game.rules.register(
     ...cityBuild(game.playerResearch, game.units),
     ...cityCaptured(game),
+    ...combat(game),
     ...goodyHutBarbarians(game),
     ...turnSpawning(game.difficulty, game.rules),
     ...turnStart(game),
