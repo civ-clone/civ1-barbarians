@@ -1,7 +1,9 @@
 import { BarbarianPlayerGame } from './barbarianPlayer';
 import City from '@civ-clone/core-city/City';
 import { Game } from '@civ-clone/core-game';
+import Tile from '@civ-clone/core-world/Tile';
 import Unit from '@civ-clone/core-unit/Unit';
+import World from '@civ-clone/core-world/World';
 export type LandUprisingGame = BarbarianPlayerGame &
   Pick<
     Game,
@@ -17,6 +19,11 @@ export declare const uprisingUnits: (
   count: number,
   industrial: boolean
 ) => (typeof Unit)[];
+export declare const near: (
+  world: World,
+  centre: Tile,
+  rng: () => number
+) => Tile | null;
 /**
  * A turn's chance of an uprising on land, as v474.05's (civd `TURN.C` `uprising()`): one of 128 city slots is drawn,
  * and a city there that `rises` may rise with a chance of its gold in 100. The square is found by up to 99 tries within
