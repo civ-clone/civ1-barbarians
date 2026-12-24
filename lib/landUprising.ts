@@ -51,11 +51,12 @@ export const uprisingUnits = (
     return (i & 4) === 0 ? Horseman : Chariot;
   });
 
-// A square drawn within 6 of `centre`: on the square grid from the 13 × 13 box round it, as v474.05 draws it (`null`
-//  past the top or bottom edge, which doesn't wrap); on another grid from the squares its topology puts within 6, so
+// A tile drawn within 6 of `centre`: on the square grid from the 13 × 13 box round it, as v474.05 draws it (`null`
+//  past the top or bottom edge, which doesn't wrap); on another grid from the tiles its topology puts within 6, so
 //  the search reaches as far in every direction (civ-clone/web-renderer#980). On a world with an east or west edge,
 //  `null` past that too (civ-clone/web-renderer#2354): a world from a copy of core-world that predates edges has no
-//  `tileAt`, and always wraps east to west.
+//  `tileAt`, and always wraps east to west. On another grid the topology leaves out the tiles past an edge, so every
+//  one it lists is on the map.
 export const near = (
   world: World,
   centre: Tile,

@@ -79,6 +79,7 @@ import RuleRegistry from '@civ-clone/core-rule/RuleRegistry';
 import Start from '@civ-clone/core-turn-based-game/Rules/Start';
 import Terrain from '@civ-clone/core-terrain/Terrain';
 import Tile from '@civ-clone/core-world/Tile';
+import landUprising, { near } from '../lib/landUprising';
 import Turn from '@civ-clone/core-turn-based-game/Turn';
 import Unit from '@civ-clone/core-unit/Unit';
 import UnitRegistry from '@civ-clone/core-unit/UnitRegistry';
@@ -110,8 +111,10 @@ type TestGame = BarbariansGame & {
   spawnedEvents: unknown[][];
 };
 
+// `edges` are the generator's `wrapX` and `wrapY`: `false` for a world with edges on that axis.
 const createGame = async (
-  topologyId: 'square' | 'hex-odd-r' | 'staggered-iso' = 'square'
+  topologyId: 'square' | 'hex-odd-r' | 'staggered-iso' = 'square',
+  edges: { wrapX?: boolean; wrapY?: boolean } = {}
 ): Promise<TestGame> => {
   const rules = new RuleRegistry(),
     landMasses = new LandMassRegistry(),
@@ -125,7 +128,7 @@ const createGame = async (
           new ((Math.floor(i / width) < 15
             ? Grassland
             : Ocean) as unknown as new () => Terrain)(),
-        { topologyId },
+        { topologyId, ...edges },
         rules,
         terrainRegistryInstance
       ),
@@ -1371,5 +1374,137 @@ describe('the activity level (civ-clone/web-renderer#1008)', (): void => {
         .getByPlayer(barbariansOf(game)!)
         .map((unit: Unit) => unit.constructor)
     ).to.eql([Horseman, Horseman, Horseman]);
+  });
+});
+
+describe('land uprisings on a world with edges (civ-clone/web-renderer#2354)', (): void => {
+  const bounded = { wrapX: false, wrapY: false };
+
+  // The uprising a turn raises beside the human's city at `cityAt`, given the rolls for each try at a tile.
+  const uprisingBeside = async (
+    cityAt: [number, number],
+    ...tries: [number, number][]
+  ): Promise<{ game: TestGame; tile: Tile; units: Unit[] }> => {
+    const game = await createGame('square', bounded);
+
+    expect(game.world.wrapsX()).to.be.false;
+    expect(game.world.wrapsY()).to.be.false;
+    expect(game.world.tileAt(-1, 5)).to.be.null;
+
+    addCivilization(game, cityAt, { size: 4, treasury: 100 });
+    game.difficulty.set(Emperor);
+
+    // Slot 0 (the city), a chance roll of 0 against gold 80, the tries, and a group roll of 0.9.
+    game.rolls.push(
+      0,
+      0,
+      ...tries.flatMap(([dx, dy]) => [(dx + 6.5) / 13, (dy + 6.5) / 13]),
+      0.9
+    );
+    startTurn(game, 34);
+
+    const [[, player, , tile]] = events(game, 'barbarians:uprising') as [
+      string,
+      Player,
+      City,
+      Tile
+    ][];
+
+    return { game, tile, units: game.units.getByPlayer(player) };
+  };
+
+  it('rise on the map beside a city on the west edge, a try past the edge spent like any other', async (): Promise<void> => {
+    // 6 west of (0, 5) is off the map; 6 east is land.
+    const { game, tile, units } = await uprisingBeside([0, 5], [-6, 0], [6, 0]);
+
+    expect([tile.x(), tile.y()]).to.eql([6, 5]);
+    expect(units.map((unit: Unit) => unit.constructor)).to.eql([
+      Horseman,
+      Horseman,
+      Diplomat,
+    ]);
+    expect(units.every((unit: Unit) => unit.tile() === tile)).to.be.true;
+    expect(game.world.includes(tile)).to.be.true;
+    // Two rolls a try and no more: every roll given was drawn.
+    expect(game.rolls).to.have.length(0);
+  });
+
+  it('rise on the map beside a city in a corner', async (): Promise<void> => {
+    // Past the top, past the west edge and past both are off the map; 6 east and 6 south is land.
+    const { game, tile, units } = await uprisingBeside(
+      [0, 0],
+      [-6, -6],
+      [-6, 0],
+      [0, -6],
+      [6, 6]
+    );
+
+    expect([tile.x(), tile.y()]).to.eql([6, 6]);
+    expect(units).to.have.length(3);
+    expect(units.every((unit: Unit) => unit.tile() === tile)).to.be.true;
+    expect(game.rolls).to.have.length(0);
+  });
+
+  it('never rise when every try is off the map, after 99 tries of two rolls each', async (): Promise<void> => {
+    const game = await createGame('square', bounded);
+
+    let draws = 0;
+
+    addCivilization(game, [0, 0], { size: 4, treasury: 100 });
+    game.difficulty.set(Emperor);
+    // Slot 0, a chance roll of 0, and then every roll 0: 6 west and 6 north of the corner, each time.
+    game.rng = (): number => {
+      draws++;
+
+      return 0;
+    };
+    landUprising(game as any, (): boolean => true);
+
+    expect(draws).to.equal(2 + 99 * 2);
+    expect(events(game, 'barbarians:uprising')).to.have.length(0);
+  });
+
+  (['staggered-iso', 'hex-odd-r'] as const).forEach((topologyId): void => {
+    it(`draw only tiles on the map near each corner of a ${topologyId} world with edges`, async (): Promise<void> => {
+      const { world } = await createGame(topologyId, bounded),
+        topology = world.topology();
+
+      expect(world.wrapsX()).to.be.false;
+      expect(world.wrapsY()).to.be.false;
+
+      (
+        [
+          [0, 0],
+          [29, 0],
+          [0, 29],
+          [29, 29],
+          [0, 14],
+          [15, 29],
+        ] as [number, number][]
+      ).forEach(([x, y]): void => {
+        const centre = world.get(x, y),
+          area = topology.area(x, y, 6),
+          drawn = new Set<Tile>();
+
+        // Every roll that picks a different tile of the area.
+        area.forEach((_, i: number): void => {
+          const tile = near(
+            world,
+            centre,
+            (): number => (i + 0.5) / area.length
+          );
+
+          expect(tile === null).to.be.false;
+          expect(world.includes(tile!)).to.be.true;
+          expect(topology.steps(x, y, tile!.x(), tile!.y())).to.be.at.most(6);
+
+          drawn.add(tile!);
+        });
+
+        // Fewer than away from the edges, and each one a different tile.
+        expect(drawn.size).to.equal(area.length);
+        expect(area.length).to.be.lessThan(topology.area(15, 14, 6).length);
+      });
+    });
   });
 });
