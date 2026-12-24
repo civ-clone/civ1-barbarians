@@ -53,15 +53,27 @@ export const uprisingUnits = (
 
 // A square drawn within 6 of `centre`: on the square grid from the 13 × 13 box round it, as v474.05 draws it (`null`
 //  past the top or bottom edge, which doesn't wrap); on another grid from the squares its topology puts within 6, so
-//  the search reaches as far in every direction (civ-clone/web-renderer#980).
-const near = (world: World, centre: Tile, rng: () => number): Tile | null => {
+//  the search reaches as far in every direction (civ-clone/web-renderer#980). On a world with an east or west edge,
+//  `null` past that too (civ-clone/web-renderer#2354): a world from a copy of core-world that predates edges has no
+//  `tileAt`, and always wraps east to west.
+export const near = (
+  world: World,
+  centre: Tile,
+  rng: () => number
+): Tile | null => {
   const topology = world.topology();
 
   if (topology.id() === 'square') {
     const x = centre.x() + Math.floor(rng() * 13) - 6,
       y = centre.y() + Math.floor(rng() * 13) - 6;
 
-    return y < 0 || y >= world.height() ? null : world.get(x, y);
+    if (y < 0 || y >= world.height()) {
+      return null;
+    }
+
+    return typeof world.tileAt === 'function'
+      ? world.tileAt(x, y)
+      : world.get(x, y);
   }
 
   const area = topology.area(centre.x(), centre.y(), 6),
